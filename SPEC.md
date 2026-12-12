@@ -190,13 +190,11 @@ Floors are split into `cars` contiguous zones. Each car serves pickups whose
 passengers, but it passes them express — it MUST NOT stop for pickups
 outside its zone. (Drop-offs are always served wherever they fall; a
 passenger is never refused delivery because their destination is in another
-car's zone.) The overflow rule — what happens when one zone's car is
-saturated while others idle, e.g. a lobby-heavy `up_peak` where every origin
-is in the lowest zone — MUST be documented in the core code; the honest
-options are strict zoning (overflow waits; the imbalance is the measurement)
-or a stated borrowing rule (an idle car may take the oldest overflow call).
-Whichever rule is implemented, benchmark commentary MUST name it, because
-zoned results under peak traffic are meaningless without it.
+car's zone.) The implemented overflow rule: if the zone car already has `capacity` or
+more committed passengers and some other car is less loaded, the call spills
+to the least-loaded car. This keeps a lobby-heavy `up_peak` (every origin in
+zone 0) from idling the rest of the fleet, while unsaturated zones stay pure.
+Zoned results under peak traffic are meaningless without naming this rule.
 
 Zoning bounds each car's territory, which caps sweep length and makes waits
 predictable inside a zone. It wastes capacity when traffic is uneven across
