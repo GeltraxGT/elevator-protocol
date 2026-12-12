@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elevator Protocol — request batching as elevator scheduling</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="In-browser simulation of elevator dispatch policies: FIFO, nearest-first, SCAN/LOOK, destination dispatch and zoned express.">
+<style>
+  :root{
+    --paper:#f6f1e7; --surface:#fffdf7; --ink:#1d2420; --muted:#5c665f;
+    --line:#d8cfbc; --brass:#9a6b1f; --teal:#14665a; --rust:#a63d2a;
+    --shaft:#ece4d2; --car:#1d2420; --car-ink:#f6f1e7; --focus:#14665a;
+    --radius:10px;
+  }
+  *{box-sizing:border-box}
+  html{color-scheme:light}
+  body{margin:0;background:var(--paper);color:var(--ink);
+    font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 20px 48px}
+  header{border-bottom:2px solid var(--ink);padding-bottom:16px;margin-bottom:20px}
+  .kicker{font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;color:var(--brass);font-weight:700;margin:0 0 6px}
+  h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(2rem,5vw,3.2rem);
+    line-height:1.05;margin:0 0 8px;font-weight:600}
+  .lede{max-width:62ch;color:var(--muted);margin:0}
+  .honest{margin-top:14px;background:var(--surface);border:1px solid var(--line);
+    border-left:4px solid var(--brass);border-radius:var(--radius);padding:10px 14px;max-width:72ch}
+  .honest strong{color:var(--ink)}
+  #loading{padding:28px;text-align:center;border:1px dashed var(--line);
+    border-radius:var(--radius);background:var(--surface);font-weight:600}
+  .controls{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin:20px 0 8px}
+  .field{display:flex;flex-direction:column;gap:4px}
+  label{font-size:.82rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+  select,input[type=number]{font:inherit;padding:8px 10px;border:1px solid var(--ink);
+    border-radius:8px;background:var(--surface);color:var(--ink);min-height:42px}
+  input[type=number]{width:92px}
+  button{font:inherit;font-weight:650;padding:9px 16px;min-height:42px;cursor:pointer;
+    border:1px solid var(--ink);border-radius:8px;background:var(--ink);color:var(--paper)}
+  button.secondary{background:var(--surface);color:var(--ink)}
+  button:hover{filter:brightness(1.12)}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .keys{color:var(--muted);font-size:.9rem;margin:4px 0 16px}
+  kbd{font-family:ui-monospace,monospace;background:var(--surface);border:1px solid var(--line);
+    border-bottom-width:2px;border-radius:5px;padding:0 6px;font-size:.85em}
+  .counters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 16px}
+  .counter{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+  .counter .name{font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .counter .value{font-size:1.7rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+  .counter .unit{color:var(--muted);font-size:.9rem}
+  #status{font-weight:650;margin:0 0 14px}
+  .building{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;overflow-x:auto}
+  .shaft-heads,.floor-row{display:grid;grid-template-columns:64px minmax(150px,1fr) repeat(3,104px);gap:10px;align-items:center;min-width:640px}
+  .shaft-heads{font-size:.8rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding-bottom:8px}
+  .shaft-heads .zone{white-space:nowrap;font-weight:400;text-transform:none;letter-spacing:0;display:block}
+  .floors{position:relative;min-width:640px}
+  .floor-row{height:26px;border-top:1px solid #eee5d2}
+  .floor-label{font-variant-numeric:tabular-nums;color:var(--muted);font-size:.85rem;text-align:right}
+  .floor-label.lobby{color:var(--ink);font-weight:700}
+  .landing{font-size:.85rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .landing .pax{color:var(--rust);font-weight:700;letter-spacing:2px}
+  .shaft-cell{height:26px;background:var(--shaft);border-left:1px solid var(--line);border-right:1px solid var(--line)}
+  .cars-layer{position:absolute;inset:0;pointer-events:none}
+  .car{position:absolute;width:96px;white-space:nowrap;overflow:hidden;height:24px;margin-left:4px;background:var(--car);color:var(--car-ink);
+    border-radius:6px;display:flex;align-items:center;justify-content:space-between;padding:0 6px;
+    font-size:.7rem;font-weight:700;font-variant-numeric:tabular-nums;
+    transition:top .42s linear}
+  .car.doors-open{background:var(--teal)}
+  .car .riders{font-weight:400}
+  .car-status{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px;list-style:none;padding:0}
+  .car-status li{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:10px 14px}
+  .policy-note{max-width:72ch;color:var(--muted)}
+  .policy-note strong{color:var(--ink)}
+  footer{margin-top:28px;border-top:1px solid var(--line);padding-top:14px;color:var(--muted);font-size:.92rem;max-width:72ch}
+  @media (prefers-reduced-motion: reduce){
+    .car{transition:none}
+    *{animation:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="kicker">Request batching, dispatched like lifts</p>
+    <h1>Elevator Protocol</h1>
+    <p class="lede">Requests are passengers: an origin floor is a source queue, a
+    destination is the target, and each worker car sweeps the building batching
+    whoever is going its way. Pick a dispatch policy and watch fairness trade
+    against mean wait.</p>
+    <p class="honest"><strong>Honest label:</strong> this is an
+    <strong>in-browser simulation</strong> — a JavaScript mirror of the core
+    rules, approximately. The benchmark numbers from the Python core are
+    authoritative; this demo is illustrative and runs entirely on your device.</p>
+  </header>
+
+  <div id="loading" role="status">Loading simulation…</div>
+  <noscript><p>The simulation needs JavaScript. The policies it mirrors are
+  documented in the project SPEC.</p></noscript>
+
+  <main id="app" hidden>
+    <div class="controls">
+      <div class="field">
+        <label for="policy">Dispatch policy</label>
+        <select id="policy" name="policy">
+          <option value="fifo">FIFO — oldest call first</option>
+          <option value="nearest">Nearest-first (SSTF)</option>
+          <option value="scan" selected>SCAN / LOOK collective</option>
+          <option value="destination">Destination dispatch</option>
+          <option value="zoned">Zoned express</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="pattern">Traffic pattern</label>
+        <select id="pattern" name="pattern">
+          <option value="up_peak" selected>Up peak — lobby to offices</option>
+          <option value="down_peak">Down peak — offices to lobby</option>
+          <option value="interfloor">Interfloor — floor to floor</option>
+          <option value="lunch">Lunch — lobby both ways</option>
+          <option value="sparse">Sparse — a trickle</option>
+          <option value="burst">Burst — everyone at once</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="seed">Seed</label>
+        <input id="seed" name="seed" type="number" value="7" min="0" step="1">
+      </div>
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+      <button id="step" type="button" class="secondary">Step one tick</button>
+      <button id="restart" type="button" class="secondary">Restart</button>
+    </div>
+    <p class="keys">Keyboard: <kbd>P</kbd> pause or resume, <kbd>S</kbd> step one
+    tick, <kbd>R</kbd> restart. All controls are reachable with <kbd>Tab</kbd>.
+    If your system prefers reduced motion, cars step floor to floor with no
+    gliding animation.</p>
+
+    <p id="status" role="status" aria-live="polite">Simulation starting.</p>
+
+    <section class="counters" aria-label="Live counters">
+      <div class="counter"><div class="name">Mean wait</div>
+        <div><span class="value" id="mean-wait">0.0</span> <span class="unit">ticks</span></div></div>
+      <div class="counter"><div class="name">Max wait</div>
+        <div><span class="value" id="max-wait">0</span> <span class="unit">ticks</span></div></div>
+      <div class="counter"><div class="name">Completed</div>
+        <div><span class="value" id="completed">0</span> <span class="unit" id="completed-of">of 0 passengers</span></div></div>
+      <div class="counter"><div class="name">Waiting now</div>
+        <div><span class="value" id="waiting">0</span> <span class="unit">passengers</span></div></div>
+      <div class="counter"><div class="name">Riding now</div>
+        <div><span class="value" id="riding">0</span> <span class="unit">passengers</span></div></div>
+      <div class="counter"><div class="name">Clock</div>
+        <div><span class="value" id="tick">0</span> <span class="unit">ticks</span></div></div>
+    </section>
+
+    <section class="building" aria-label="Building with three elevator shafts">
+      <div class="shaft-heads" aria-hidden="true">
+        <span>Floor</span><span>Landing — waiting passengers</span>
+        <span>Car 1<span class="zone" data-zone="0"></span></span>
+        <span>Car 2<span class="zone" data-zone="1"></span></span>
+        <span>Car 3<span class="zone" data-zone="2"></span></span>
+      </div>
+      <div class="floors" id="floors"></div>
+    </section>
+
+    <ul class="car-status" id="car-status" aria-label="Car status in words"></ul>
+
+    <p class="policy-note" id="policy-note"></p>
+  </main>
+
+  <footer>
+    <p>One tick is one floor of travel; doors stay open two ticks at each stop.
+    Cars hold eight riders. Wait is measured from a passenger arriving to being
+    picked up, so the mean and max above describe waiting, not the whole
+    journey. Status is always given in words, never by colour alone.</p>
+  </footer>
+</div>
+<script src="elevator.js"></script>
+</body>
+</html>
